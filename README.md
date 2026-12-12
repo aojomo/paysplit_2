@@ -11,11 +11,11 @@ payment, allocation, transfer and ledger records.
 
 - Source repository: [github.com/aojomo/paysplit_2](https://github.com/aojomo/paysplit_2)
 - Deployed frontend URL supplied for this project:
-  [pay-split-xi.vercel.app](https://pay-split-xi.vercel.app/)
+  [paysplit-2.vercel.app](https://paysplit-2.vercel.app/)
 - Deployed API URL supplied for this project:
-  [paysplit-api-nhk2.onrender.com](https://paysplit-api-nhk2.onrender.com)
+  [paysplit-2.onrender.com](https://paysplit-2.onrender.com)
 - API health route:
-  [paysplit-api-nhk2.onrender.com/health](https://paysplit-api-nhk2.onrender.com/health)
+  [paysplit-2.onrender.com/health](https://paysplit-2.onrender.com/health)
 - Figma design:
   [PaySplit design file](https://www.figma.com/design/lvhOGOmnrBQYJDRNdbIP9D/PaySplit?node-id=6239-53883)
 
@@ -76,7 +76,7 @@ process health route is `/health`.
 ## Assessment deliverables
 
 - Public source: [GitHub repository](https://github.com/AYD-7/PaySplit)
-- Deployed frontend: [PaySplit web app](https://pay-split-xi.vercel.app/)
+- Deployed frontend: [PaySplit web app](https://paysplit-2.vercel.app/)
 - Setup, architecture, implementation approach and tool choices: see documentation below.
 - Testing instructions and current evidence: [testing and quality](docs/testing.md)
 - Demo video: **To be added before submission.** See the
