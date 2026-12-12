@@ -1,9 +1,15 @@
+import type { CollectionProvisioningInput, PaymentProvider } from './payment-provider.js';
 export type PaystackResponse<T> = {
     status: boolean;
     message?: string;
     data: T;
 };
-export declare class PaystackClient {
+export declare class PaystackClient implements PaymentProvider {
+    readonly name: "PAYSTACK";
+    provisionCollectionAccount(input: CollectionProvisioningInput): Promise<{
+        customerCode: string;
+        account: PaystackDedicatedAccount | null;
+    }>;
     private secretKey;
     request<T>(path: string, init?: {
         method?: 'GET' | 'POST';

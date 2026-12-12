@@ -8,6 +8,7 @@ var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 let UsersService = class UsersService {
     prisma;
@@ -23,12 +24,26 @@ let UsersService = class UsersService {
         });
         const firstName = typeof identity.metadata?.first_name === 'string' ? identity.metadata.first_name : null;
         const lastName = typeof identity.metadata?.last_name === 'string' ? identity.metadata.last_name : null;
-        const profile = await this.prisma.userProfile.upsert({
-            where: { userId: user.id },
-            create: { userId: user.id, firstName, lastName },
-            update: {},
-            select: { firstName: true, lastName: true, phone: true },
-        });
+        let profile;
+        try {
+            profile = await this.prisma.userProfile.upsert({
+                where: { userId: user.id },
+                create: { userId: user.id, firstName, lastName },
+                update: {},
+                select: { firstName: true, lastName: true, phone: true },
+            });
+        }
+        catch (error) {
+            if (!isUserProfileUserIdConflict(error))
+                throw error;
+            const existingProfile = await this.prisma.userProfile.findUnique({
+                where: { userId: user.id },
+                select: { firstName: true, lastName: true, phone: true },
+            });
+            if (!existingProfile)
+                throw error;
+            profile = existingProfile;
+        }
         return { ...user, ...profile };
     }
     async getProfile(userId) {
@@ -90,4 +105,12 @@ UsersService = __decorate([
     __metadata("design:paramtypes", [PrismaService])
 ], UsersService);
 export { UsersService };
+function isUserProfileUserIdConflict(error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002')
+        return false;
+    const target = error.meta?.target;
+    return (target === 'UserProfile_userId_key' ||
+        target === 'userId' ||
+        (Array.isArray(target) && target.length === 1 && target[0] === 'userId'));
+}
 //# sourceMappingURL=users.service.js.map

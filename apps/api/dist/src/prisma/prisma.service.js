@@ -11,10 +11,11 @@ var PrismaService_1;
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client.js';
+import { runtimeDatabaseUrl } from '../payments/payment-provider.js';
 let PrismaService = PrismaService_1 = class PrismaService extends PrismaClient {
     logger = new Logger(PrismaService_1.name);
     constructor() {
-        const connectionString = process.env.DATABASE_URL;
+        const connectionString = runtimeDatabaseUrl();
         if (!connectionString || connectionString.includes('SESSION_POOLER_CONNECTION_STRING'))
             throw new Error('DATABASE_URL must be configured');
         super({ adapter: new PrismaPg({ connectionString }) });

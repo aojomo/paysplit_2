@@ -6,6 +6,33 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 };
 import { Injectable, ServiceUnavailableException, UnprocessableEntityException, } from '@nestjs/common';
 let PaystackClient = class PaystackClient {
+    name = 'PAYSTACK';
+    async provisionCollectionAccount(input) {
+        let customerCode = input.providerCustomerCode ?? undefined;
+        if (!customerCode) {
+            let customer = null;
+            try {
+                customer = await this.fetchCustomerByEmail(input.email);
+            }
+            catch (error) {
+                if (!(error instanceof PaystackHttpError && error.statusCode === 404))
+                    throw error;
+            }
+            customer ??= await this.createCustomer(input);
+            customerCode = customer.customer_code;
+            await input.onCustomerCode(customerCode);
+        }
+        const customer = await this.fetchCustomer(customerCode);
+        const account = customer.dedicated_account?.assigned &&
+            customer.dedicated_account.active &&
+            customer.dedicated_account.account_number
+            ? customer.dedicated_account
+            : await this.createDedicatedAccount(customerCode);
+        return {
+            customerCode,
+            account: account.assigned && account.active && account.account_number ? account : null,
+        };
+    }
     secretKey() {
         const key = process.env.PAYSTACK_SECRET_KEY;
         if (process.env.PAYSTACK_MODE !== 'test' || !key?.startsWith('sk_test_'))

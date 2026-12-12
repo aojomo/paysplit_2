@@ -15,17 +15,28 @@ import { PaystackWebhookService } from './paystack-webhook.service.js';
 import { SplitExecutionService } from './split-execution.service.js';
 import { LedgerModule } from '../ledger/ledger.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
+import { MockPaymentProvider } from './mock-payment.provider.js';
+import { PAYMENT_PROVIDER, readPaymentConfiguration } from './payment-provider.js';
+import { DemoPaymentsController } from './demo-payments.controller.js';
+import { DemoPaymentsService } from './demo-payments.service.js';
 let PaymentsModule = class PaymentsModule {
 };
 PaymentsModule = __decorate([
     Module({
         imports: [AuthModule, UsersModule, LedgerModule, NotificationsModule],
-        controllers: [CollectionAccountsController, PaystackWebhookController],
+        controllers: [CollectionAccountsController, PaystackWebhookController, DemoPaymentsController],
         providers: [
             PaystackClient,
+            MockPaymentProvider,
+            {
+                provide: PAYMENT_PROVIDER,
+                useFactory: (paystack, mock) => readPaymentConfiguration().provider === 'mock' ? mock : paystack,
+                inject: [PaystackClient, MockPaymentProvider],
+            },
             CollectionAccountsService,
             PaystackWebhookService,
             SplitExecutionService,
+            DemoPaymentsService,
         ],
         exports: [PaystackClient, SplitExecutionService],
     })

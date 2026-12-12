@@ -7,17 +7,23 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
-import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+var __param = (this && this.__param) || function (paramIndex, decorator) {
+    return function (target, key) { decorator(target, key, paramIndex); }
+};
+import { Inject, Injectable, NotFoundException, ServiceUnavailableException, ConflictException, } from '@nestjs/common';
 import { CollectionAccountStatus, LedgerAccountType } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { decryptPayoutAccount, encryptPayoutAccount } from '../beneficiaries/payout-crypto.js';
-import { PaystackClient, PaystackHttpError, } from './paystack.client.js';
+import { PaystackClient } from './paystack.client.js';
+import { PAYMENT_PROVIDER } from './payment-provider.js';
 let CollectionAccountsService = class CollectionAccountsService {
     prisma;
     paystack;
-    constructor(prisma, paystack) {
+    provider;
+    constructor(prisma, paystack, provider) {
         this.prisma = prisma;
         this.paystack = paystack;
+        this.provider = provider;
     }
     async get(userId) {
         const item = await this.prisma.collectionAccount.findUnique({
@@ -49,12 +55,17 @@ let CollectionAccountsService = class CollectionAccountsService {
         };
     }
     async provision(userId, input) {
+        const providerName = this.provider.name;
         const user = await this.prisma.user.findUnique({
             where: { id: userId },
             select: { id: true, email: true, profile: true, collectionAccount: true },
         });
         if (!user)
             throw new NotFoundException('User not found');
+        if (user.collectionAccount && user.collectionAccount.provider !== providerName) {
+            if (user.collectionAccount.status !== CollectionAccountStatus.FAILED)
+                throw new ConflictException('Collection account belongs to a different payment provider');
+        }
         if (user.collectionAccount?.status === CollectionAccountStatus.ACTIVE)
             return this.get(userId);
         await this.prisma.userProfile.upsert({
@@ -83,7 +94,7 @@ let CollectionAccountsService = class CollectionAccountsService {
                 ? await tx.collectionAccount.update({
                     where: { id: existing.id },
                     data: {
-                        provider: 'PAYSTACK',
+                        provider: providerName,
                         currency: 'NGN',
                         status: CollectionAccountStatus.PENDING,
                         isActive: false,
@@ -94,7 +105,7 @@ let CollectionAccountsService = class CollectionAccountsService {
                 : await tx.collectionAccount.create({
                     data: {
                         userId,
-                        provider: 'PAYSTACK',
+                        provider: providerName,
                         currency: 'NGN',
                         status: CollectionAccountStatus.PENDING,
                     },
@@ -118,6 +129,10 @@ let CollectionAccountsService = class CollectionAccountsService {
         });
         let account = reservation.account;
         if (!reservation.shouldProvision) {
+            if (providerName === 'MOCK' && account.status === CollectionAccountStatus.PENDING) {
+                await this.activateDemo(account.id);
+                return this.get(userId);
+            }
             if (account.providerCustomerCode) {
                 const customer = await this.paystack.fetchCustomer(account.providerCustomerCode);
                 const dva = customer.dedicated_account;
@@ -126,40 +141,24 @@ let CollectionAccountsService = class CollectionAccountsService {
             }
             return this.get(userId);
         }
-        let customerCode = account.providerCustomerCode;
         try {
-            if (!customerCode) {
-                let customer = null;
-                try {
-                    customer = await this.paystack.fetchCustomerByEmail(user.email);
-                }
-                catch (error) {
-                    if (!(error instanceof PaystackHttpError && error.statusCode === 404))
-                        throw error;
-                }
-                customer ??= await this.paystack.createCustomer({
-                    email: user.email,
-                    firstName: input.firstName,
-                    lastName: input.lastName,
-                    phone: input.phone,
-                });
-                customerCode = customer.customer_code;
-                account = await this.prisma.collectionAccount.update({
-                    where: { id: account.id },
-                    data: {
-                        providerCustomerCode: customerCode,
-                        status: CollectionAccountStatus.PENDING,
-                    },
-                });
-            }
-            const customer = await this.paystack.fetchCustomer(customerCode);
-            const result = customer.dedicated_account?.assigned &&
-                customer.dedicated_account.active &&
-                customer.dedicated_account.account_number
-                ? customer.dedicated_account
-                : await this.paystack.createDedicatedAccount(customerCode);
-            if (result.assigned && result.active && result.account_number)
-                await this.activate(account.id, result);
+            const result = await this.provider.provisionCollectionAccount({
+                email: user.email,
+                firstName: input.firstName,
+                lastName: input.lastName,
+                phone: input.phone,
+                providerCustomerCode: account.providerCustomerCode,
+                onCustomerCode: async (providerCustomerCode) => {
+                    account = await this.prisma.collectionAccount.update({
+                        where: { id: account.id },
+                        data: { providerCustomerCode, status: CollectionAccountStatus.PENDING },
+                    });
+                },
+            });
+            if (providerName === 'MOCK')
+                await this.activateDemo(account.id);
+            else if (result.account)
+                await this.activate(account.id, result.account);
             return this.get(userId);
         }
         catch (error) {
@@ -251,11 +250,29 @@ let CollectionAccountsService = class CollectionAccountsService {
             },
         });
     }
+    async activateDemo(id) {
+        await this.prisma.collectionAccount.update({
+            where: { id },
+            data: {
+                provider: 'MOCK',
+                providerCustomerCode: null,
+                providerAccountId: null,
+                status: CollectionAccountStatus.ACTIVE,
+                isActive: true,
+                accountName: 'PaySplit Demo Account',
+                accountNumberCiphertext: null,
+                accountNumberLast4: null,
+                bankName: 'Demo only',
+                currency: 'NGN',
+            },
+        });
+    }
 };
 CollectionAccountsService = __decorate([
     Injectable(),
+    __param(2, Inject(PAYMENT_PROVIDER)),
     __metadata("design:paramtypes", [PrismaService,
-        PaystackClient])
+        PaystackClient, Object])
 ], CollectionAccountsService);
 export { CollectionAccountsService };
 //# sourceMappingURL=collection-accounts.service.js.map

@@ -2,7 +2,9 @@ import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { readPaymentConfiguration } from './payments/payment-provider.js';
 async function bootstrap() {
+    readPaymentConfiguration();
     const app = await NestFactory.create(AppModule, {
         instrument: ObserveInstrument,
         rawBody: true,

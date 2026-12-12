@@ -2,10 +2,12 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { CollectionAccountStatus } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PaystackClient, type PaystackDedicatedAccount } from './paystack.client.js';
+import { type PaymentProvider } from './payment-provider.js';
 export declare class CollectionAccountsService {
     private readonly prisma;
     private readonly paystack;
-    constructor(prisma: PrismaService, paystack: PaystackClient);
+    private readonly provider;
+    constructor(prisma: PrismaService, paystack: PaystackClient, provider: PaymentProvider);
     get(userId: string): Promise<{
         id: string;
         status: CollectionAccountStatus;
@@ -58,4 +60,5 @@ export declare class CollectionAccountsService {
         omit: Prisma.GlobalOmitConfig | undefined;
     }>;
     private activate;
+    private activateDemo;
 }

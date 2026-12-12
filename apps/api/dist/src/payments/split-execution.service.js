@@ -7,24 +7,29 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, } from '@nestjs/common';
+var __param = (this && this.__param) || function (paramIndex, decorator) {
+    return function (target, key) { decorator(target, key, paramIndex); }
+};
+import { ConflictException, ForbiddenException, Injectable, Inject, NotFoundException, ServiceUnavailableException, } from '@nestjs/common';
 import { KycStatus, LedgerAccountType, LedgerDirection, PaymentKind, PaymentStatus, SplitAllocationStatus, SplitDestinationType, SplitExecutionStatus, TransferStatus, } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { calculateSplit } from '../split-engine/split-calculator.js';
 import { decryptPayoutAccount } from '../beneficiaries/payout-crypto.js';
-import { PaystackClient, PaystackHttpError } from './paystack.client.js';
-const PROVIDER_BALANCE_ID = 'sys_paystack_test_ngn';
+import { PaystackHttpError } from './paystack.client.js';
+import { PAYMENT_PROVIDER, } from './payment-provider.js';
 let SplitExecutionService = class SplitExecutionService {
     prisma;
     ledger;
-    paystack;
-    constructor(prisma, ledger, paystack) {
+    provider;
+    constructor(prisma, ledger, provider) {
         this.prisma = prisma;
         this.ledger = ledger;
-        this.paystack = paystack;
+        this.provider = provider;
     }
     async recordVerifiedSalary(tx, input) {
+        const provider = input.provider ?? 'PAYSTACK';
+        const idempotencyKey = input.idempotencyKey ?? `${provider.toLowerCase()}-in:${input.providerPaymentId}`;
         const prior = await tx.salaryReceipt.findFirst({
             where: {
                 collectionAccountId: input.collectionAccountId,
@@ -34,21 +39,37 @@ let SplitExecutionService = class SplitExecutionService {
         });
         if (prior?.splitExecution)
             return prior.splitExecution.id;
+        const priorPayment = await tx.payment.findUnique({
+            where: { idempotencyKey },
+            include: { salaryReceipt: { include: { splitExecution: true } } },
+        });
+        if (priorPayment?.salaryReceipt) {
+            const priorReceipt = priorPayment.salaryReceipt;
+            if (priorReceipt.userId !== input.userId ||
+                priorReceipt.collectionAccountId !== input.collectionAccountId ||
+                priorReceipt.amountMinor !== input.amountMinor ||
+                priorReceipt.currency !== input.currency)
+                throw new ConflictException('Idempotency key was already used for another salary payment');
+            if (priorReceipt.splitExecution)
+                return priorReceipt.splitExecution.id;
+        }
         const account = await tx.collectionAccount.findFirst({
             where: {
                 id: input.collectionAccountId,
                 userId: input.userId,
+                provider,
                 status: 'ACTIVE',
             },
             include: { ledgerAccount: true },
         });
         if (!account?.ledgerAccount)
             throw new ConflictException('Collection account is not ready for salary processing');
+        const providerBalanceId = `sys_${provider.toLowerCase()}_ngn`;
         const providerBalance = await tx.ledgerAccount.upsert({
-            where: { id: PROVIDER_BALANCE_ID },
+            where: { id: providerBalanceId },
             create: {
-                id: PROVIDER_BALANCE_ID,
-                name: 'Paystack test balance NGN',
+                id: providerBalanceId,
+                name: `${provider} clearing balance NGN`,
                 type: LedgerAccountType.PROVIDER_CLEARING,
                 currency: 'NGN',
             },
@@ -56,15 +77,18 @@ let SplitExecutionService = class SplitExecutionService {
         });
         const payment = await tx.payment.create({
             data: {
-                provider: 'PAYSTACK',
+                provider,
                 kind: PaymentKind.SALARY_PAY_IN,
                 providerPaymentId: input.providerPaymentId,
-                idempotencyKey: `paystack-in:${input.providerPaymentId}`,
+                idempotencyKey,
                 amountMinor: input.amountMinor,
                 currency: input.currency,
                 status: PaymentStatus.CONFIRMED,
                 confirmedAt: input.confirmedAt,
-                metadata: { reference: input.reference },
+                metadata: {
+                    reference: input.reference,
+                    ...(provider === 'MOCK' ? { simulated: true, demo: true } : {}),
+                },
             },
         });
         const receipt = await tx.salaryReceipt.create({
@@ -87,14 +111,14 @@ let SplitExecutionService = class SplitExecutionService {
                 allocatedMinor: BigInt(0),
                 remainingMinor: input.amountMinor,
                 currency: 'NGN',
-                trigger: 'PAYSTACK_WEBHOOK',
+                trigger: input.trigger ?? (provider === 'MOCK' ? 'MOCK_DEMO' : 'PAYSTACK_WEBHOOK'),
                 status: SplitExecutionStatus.PROCESSING,
             },
         });
         await this.ledger.postInTransaction(tx, {
             reference: `salary:${input.providerPaymentId}`,
             idempotencyKey: `salary-receipt:${input.providerPaymentId}`,
-            description: 'Confirmed salary received to Paystack collection account',
+            description: `Confirmed salary received to ${provider} collection account`,
             currency: 'NGN',
             splitExecutionId: execution.id,
             entries: [
@@ -123,7 +147,7 @@ let SplitExecutionService = class SplitExecutionService {
             });
             return execution.id;
         }
-        await this.allocateInTransaction(tx, execution.id, input.userId, input.amountMinor, account.ledgerAccount.id, 'PAYSTACK_WEBHOOK');
+        await this.allocateInTransaction(tx, execution.id, input.userId, input.amountMinor, account.ledgerAccount.id, input.trigger ?? (provider === 'MOCK' ? 'MOCK_DEMO' : 'PAYSTACK_WEBHOOK'));
         return execution.id;
     }
     async runNow(userId, receiptId) {
@@ -216,6 +240,8 @@ let SplitExecutionService = class SplitExecutionService {
         });
         if (!transfer)
             throw new NotFoundException('Transfer not found');
+        if (transfer.payment.provider === 'MOCK')
+            throw new ConflictException('Use the demo outcome action for mock transfers');
         if (!transfer.providerReference)
             throw new ConflictException('Transfer has no provider reference to reconcile');
         if (transfer.status !== TransferStatus.PROCESSING &&
@@ -223,16 +249,16 @@ let SplitExecutionService = class SplitExecutionService {
             return transfer;
         let result;
         try {
-            result = await this.paystack.verifyTransfer(transfer.providerReference);
+            result = await this.provider.verifyTransfer(transfer.providerReference);
         }
         catch {
-            throw new ServiceUnavailableException('Paystack transfer status could not be checked; no new transfer was initiated');
+            throw new ServiceUnavailableException(`${this.provider.name} transfer status could not be checked; no new transfer was initiated`);
         }
         if (result.reference !== transfer.providerReference ||
             result.domain !== 'test' ||
             result.amount !== Number(transfer.payment.amountMinor) ||
             result.currency !== transfer.payment.currency)
-            throw new ConflictException('Paystack transfer verification did not match the recorded transfer');
+            throw new ConflictException(`${this.provider.name} transfer verification did not match the recorded transfer`);
         if (result.status === 'success' || result.status === 'failed' || result.status === 'reversed')
             await this.applyTransferStatus(transfer.providerReference, result.status, result);
         else
@@ -246,6 +272,38 @@ let SplitExecutionService = class SplitExecutionService {
         if (transaction)
             return this.applyTransferStatusInTransaction(transaction, reference, status, provider);
         return this.prisma.$transaction((tx) => this.applyTransferStatusInTransaction(tx, reference, status, provider));
+    }
+    async simulateMockTransferOutcome(userId, transferId, status) {
+        if (this.provider.name !== 'MOCK' || !this.provider.simulateTransferOutcome)
+            throw new NotFoundException('Demo transfer simulation is not enabled');
+        const transfer = await this.prisma.transfer.findFirst({
+            where: { id: transferId, splitExecution: { userId } },
+            include: { payment: true },
+        });
+        if (!transfer)
+            throw new NotFoundException('Transfer not found');
+        if (transfer.payment.provider !== 'MOCK')
+            throw new NotFoundException('Mock transfer not found');
+        if (!transfer.providerReference ||
+            (transfer.status !== TransferStatus.PROCESSING &&
+                transfer.status !== TransferStatus.REQUIRES_RECONCILIATION))
+            throw new ConflictException('Only an initiated pending demo transfer can be simulated');
+        const result = await this.provider.simulateTransferOutcome({
+            reference: transfer.providerReference,
+            amountMinor: transfer.payment.amountMinor,
+            currency: transfer.payment.currency,
+        }, status);
+        if (result.reference !== transfer.providerReference ||
+            result.domain !== 'test' ||
+            result.amount !== Number(transfer.payment.amountMinor) ||
+            result.currency !== transfer.payment.currency ||
+            result.status !== status)
+            throw new ConflictException('Mock provider outcome did not match the recorded transfer');
+        await this.applyTransferStatus(transfer.providerReference, status, result);
+        return this.prisma.transfer.findUnique({
+            where: { id: transfer.id },
+            include: { payment: true, splitAllocation: true },
+        });
     }
     async applyTransferStatusInTransaction(tx, reference, status, provider) {
         const locked = await tx.$queryRaw `SELECT "id" FROM "Transfer" WHERE "providerReference"=${reference} FOR UPDATE`;
@@ -279,11 +337,12 @@ let SplitExecutionService = class SplitExecutionService {
             transfer.status !== TransferStatus.REQUIRES_RECONCILIATION &&
             transfer.status !== TransferStatus.SUCCEEDED)
             throw new ConflictException('Transfer status transition requires reconciliation');
+        const providerBalanceId = `sys_${transfer.payment.provider.toLowerCase()}_ngn`;
         const providerBalance = await tx.ledgerAccount.upsert({
-            where: { id: PROVIDER_BALANCE_ID },
+            where: { id: providerBalanceId },
             create: {
-                id: PROVIDER_BALANCE_ID,
-                name: 'Paystack test balance NGN',
+                id: providerBalanceId,
+                name: `${transfer.payment.provider} clearing balance NGN`,
                 type: LedgerAccountType.PROVIDER_CLEARING,
                 currency: transfer.payment.currency,
             },
@@ -299,7 +358,7 @@ let SplitExecutionService = class SplitExecutionService {
             settlement = await this.ledger.postInTransaction(tx, {
                 reference: `transfer:settle:${transfer.id}`,
                 idempotencyKey: `transfer:settle:${transfer.id}`,
-                description: 'Paystack-confirmed Beneficiary transfer settlement',
+                description: `${transfer.payment.provider}-confirmed Beneficiary transfer settlement`,
                 currency: transfer.payment.currency,
                 splitExecutionId: transfer.splitExecutionId ?? undefined,
                 entries: [
@@ -323,7 +382,7 @@ let SplitExecutionService = class SplitExecutionService {
             settlement = await this.ledger.postInTransaction(tx, {
                 reference: `transfer:reverse:${transfer.id}`,
                 idempotencyKey: `transfer:reverse:${transfer.id}`,
-                description: 'Paystack-confirmed reversed Beneficiary transfer returned to collection account',
+                description: `${transfer.payment.provider}-confirmed reversed Beneficiary transfer returned to collection account`,
                 currency: transfer.payment.currency,
                 splitExecutionId: transfer.splitExecutionId ?? undefined,
                 entries: [
@@ -554,13 +613,17 @@ let SplitExecutionService = class SplitExecutionService {
                 const reference = `ps-${allocation.id}`;
                 const payment = await tx.payment.create({
                     data: {
-                        provider: 'PAYSTACK',
+                        provider: this.provider.name,
                         kind: PaymentKind.BENEFICIARY_TRANSFER,
                         idempotencyKey: `transfer:${allocation.id}`,
                         amountMinor: item.allocatedMinor,
                         currency: 'NGN',
                         status: PaymentStatus.PENDING,
-                        metadata: { reference, allocationId: allocation.id },
+                        metadata: {
+                            reference,
+                            allocationId: allocation.id,
+                            ...(this.provider.name === 'MOCK' ? { simulated: true, demo: true } : {}),
+                        },
                     },
                 });
                 const transfer = await tx.transfer.create({
@@ -640,8 +703,11 @@ let SplitExecutionService = class SplitExecutionService {
             return;
         try {
             let recipientCode = transfer.beneficiary.providerRecipientCode;
-            if (!recipientCode) {
-                const recipient = await this.paystack.createTransferRecipient({
+            if (this.provider.name === 'MOCK') {
+                recipientCode = 'mock-demo-recipient';
+            }
+            else if (!recipientCode) {
+                const recipient = await this.provider.createTransferRecipient({
                     name: transfer.beneficiary.accountName ?? transfer.beneficiary.name,
                     accountNumber: decryptPayoutAccount(transfer.beneficiary.accountNumberCiphertext),
                     bankCode: transfer.beneficiary.bankCode,
@@ -657,7 +723,7 @@ let SplitExecutionService = class SplitExecutionService {
                     select: { providerRecipientCode: true },
                 })).providerRecipientCode;
             }
-            const result = await this.paystack.initiateTransfer({
+            const result = await this.provider.initiateTransfer({
                 amountMinor: transfer.payment.amountMinor,
                 recipientCode,
                 reference: transfer.providerReference,
@@ -816,9 +882,9 @@ let SplitExecutionService = class SplitExecutionService {
 };
 SplitExecutionService = __decorate([
     Injectable(),
+    __param(2, Inject(PAYMENT_PROVIDER)),
     __metadata("design:paramtypes", [PrismaService,
-        LedgerService,
-        PaystackClient])
+        LedgerService, Object])
 ], SplitExecutionService);
 export { SplitExecutionService };
 //# sourceMappingURL=split-execution.service.js.map

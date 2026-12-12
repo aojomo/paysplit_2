@@ -18,6 +18,8 @@ export declare class TransactionsController {
                 paymentId: string;
                 executionId: string | null;
                 executionStatus: import("../../generated/prisma/enums.js").SplitExecutionStatus | null;
+                provider: string;
+                simulated: boolean;
             };
         } | {
             id: string;
@@ -28,6 +30,8 @@ export declare class TransactionsController {
             currency: string;
             createdAt: Date;
             details: {
+                provider: string;
+                simulated: boolean;
                 destinationId: string;
                 destinationName: string;
                 requestedMinor: string;
@@ -45,6 +49,8 @@ export declare class TransactionsController {
             currency: string;
             createdAt: Date;
             details: {
+                provider: string;
+                simulated: boolean;
                 beneficiaryId: string;
                 beneficiaryName: string;
                 executionId: string | null;
@@ -74,6 +80,7 @@ export declare class TransactionsController {
             executionId: string | null;
             executionStatus: import("../../generated/prisma/enums.js").SplitExecutionStatus | null;
             provider: string;
+            simulated: boolean;
             providerPaymentId: string | null;
             collectionAccount: {
                 id: string;
@@ -120,6 +127,8 @@ export declare class TransactionsController {
         currency: string;
         createdAt: Date;
         details: {
+            provider: string;
+            simulated: boolean;
             destinationId: string;
             destinationName: string;
             requestedMinor: string;
@@ -133,7 +142,6 @@ export declare class TransactionsController {
             ledgerReference: string | undefined;
             executionStatus: import("../../generated/prisma/enums.js").SplitExecutionStatus;
             paymentId?: undefined;
-            provider?: undefined;
             providerPaymentId?: undefined;
             collectionAccount?: undefined;
             allocations?: undefined;
@@ -154,6 +162,8 @@ export declare class TransactionsController {
         currency: string;
         createdAt: Date;
         details: {
+            provider: string;
+            simulated: boolean;
             beneficiaryId: string;
             beneficiaryName: string;
             executionId: string | null;
@@ -172,7 +182,6 @@ export declare class TransactionsController {
             };
             executionStatus: import("../../generated/prisma/enums.js").SplitExecutionStatus | undefined;
             paymentId?: undefined;
-            provider?: undefined;
             providerPaymentId?: undefined;
             collectionAccount?: undefined;
             allocations?: undefined;
