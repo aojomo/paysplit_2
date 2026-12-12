@@ -10,8 +10,8 @@ review [architecture](architecture.md), [financial design](database-design.md), 
 
 ## Administrator access
 
-- Login: <https://pay-split-xi.vercel.app/admin/login>
-- Dashboard: <https://pay-split-xi.vercel.app/admin>
+- Login: <https://paysplit-2.vercel.app/admin/login>
+- Dashboard: <https://paysplit-2.vercel.app/admin>
 
 Sign in with an existing, registered PaySplit account. New users default to `CUSTOMER`. Admin routes
 require the backend to load the persisted application role as `ADMIN`; browser metadata or a
