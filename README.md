@@ -9,7 +9,7 @@ payment, allocation, transfer and ledger records.
 
 ## Project links
 
-- Source repository: [github.com/AYD-7/PaySplit](https://github.com/AYD-7/PaySplit)
+- Source repository: [github.com/aojomo/paysplit_2](https://github.com/aojomo/paysplit_2)
 - Deployed frontend URL supplied for this project:
   [pay-split-xi.vercel.app](https://pay-split-xi.vercel.app/)
 - Deployed API URL supplied for this project:
