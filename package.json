@@ -1,0 +1,31 @@
+{
+  "name": "PaySplit",
+  "version": "1.0.0",
+  "description": "PaySplit is a fin-tech salary-allocation application. It allows salaried users to automatically distribute confirmed incoming salary payments into internal savings Wallets and external Beneficiaries using configurable split rules.",
+  "main": "index.js",
+  "private": true,
+  "scripts": {
+    "dev:web": "pnpm --filter web dev",
+    "dev:api": "pnpm --filter api start:dev",
+    "build:web": "pnpm --filter web build",
+    "build:api": "pnpm --filter api build",
+    "lint:web": "pnpm --filter web lint",
+    "lint:api": "pnpm --filter api lint",
+    "format": "pnpm --dir apps/api exec prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"../web/src/**/*.ts\" \"../web/src/**/*.tsx\" \"README.md\" \"../web/README.md\" \"../../README.md\" \"../../docs/**/*.md\"",
+    "format:check": "pnpm --dir apps/api exec prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"../web/src/**/*.ts\" \"../web/src/**/*.tsx\" \"README.md\" \"../web/README.md\" \"../../README.md\" \"../../docs/**/*.md\"",
+    "test:api": "pnpm --filter api test",
+    "test:e2e:api": "pnpm --filter api test:e2e"
+  },
+  "keywords": [],
+  "author": "Ayodeji Aronimo",
+  "license": "ISC",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "11.24.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@11.24.0",
+  "type": "module"
+}

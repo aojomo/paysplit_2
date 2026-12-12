@@ -1,0 +1,56 @@
+var __decorate = (this && this.__decorate) || function (decorators, target, key, desc) {
+    var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
+    if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
+    else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
+    return c > 3 && r && Object.defineProperty(target, key, r), r;
+};
+import { Module } from '@nestjs/common';
+import { createObserveModule } from '@nestjs/observe';
+import { AppController } from './app.controller.js';
+import { AppService } from './app.service.js';
+import { HealthModule } from './health/health.module.js';
+import { DatabaseModule } from './prisma/database.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { WalletsModule } from './wallets/wallets.module.js';
+import { SplitRulesModule } from './split-rules/split-rules.module.js';
+import { SplitEngineModule } from './split-engine/split-engine.module.js';
+import { BeneficiariesModule } from './beneficiaries/beneficiaries.module.js';
+import { LedgerModule } from './ledger/ledger.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
+import { TransactionsModule } from './transactions/transactions.module.js';
+import { KycModule } from './kyc/kyc.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
+import { AdminModule } from './admin/admin.module.js';
+export const { ObserveModule, ObserveInstrument } = createObserveModule();
+let AppModule = class AppModule {
+};
+AppModule = __decorate([
+    Module({
+        imports: [
+            ObserveModule.forRoot({
+                appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
+                appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
+                serviceId: 'api',
+            }),
+            DatabaseModule,
+            AuthModule,
+            WalletsModule,
+            BeneficiariesModule,
+            SplitRulesModule,
+            SplitEngineModule,
+            LedgerModule,
+            PaymentsModule,
+            TransactionsModule,
+            KycModule,
+            NotificationsModule,
+            DashboardModule,
+            AdminModule,
+            HealthModule,
+        ],
+        controllers: [AppController],
+        providers: [AppService],
+    })
+], AppModule);
+export { AppModule };
+//# sourceMappingURL=app.module.js.map

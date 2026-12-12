@@ -1,0 +1,455 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+enum KycStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  REVIEW
+  REQUIRED
+  APPROVED
+  REJECTED
+  PENDING
+  FAILED
+  REQUIRES_REVIEW
+}
+
+enum CollectionAccountStatus {
+  PENDING
+  ACTIVE
+  FAILED
+}
+
+enum PaymentKind {
+  SALARY_PAY_IN
+  BENEFICIARY_TRANSFER
+  WALLET_RETURN
+}
+
+enum PaymentStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+  CANCELLED
+  REVERSED
+}
+
+enum SplitMethod {
+  FIXED
+  PERCENTAGE
+}
+
+enum SplitExecutionStatus {
+  PROCESSING
+  COMPLETED
+  PARTIALLY_COMPLETED
+  FAILED
+  BLOCKED
+}
+
+enum TransferStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REQUIRES_RECONCILIATION
+  REVERSED
+}
+
+enum SplitAllocationStatus {
+  SKIPPED
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REVERSED
+  REQUIRES_RECONCILIATION
+}
+
+enum SplitDestinationType {
+  WALLET
+  BENEFICIARY
+}
+
+enum LedgerAccountType {
+  COLLECTION
+  WALLET
+  BENEFICIARY_CLEARING
+  PROVIDER_CLEARING
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+model User {
+  id                String             @id @default(cuid())
+  authUserId        String             @unique @db.Uuid
+  email             String             @unique
+  role              UserRole           @default(CUSTOMER)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(6)
+  profile           UserProfile?
+  verifications     KYCVerification[]
+  collectionAccount CollectionAccount?
+  wallets           Wallet[]
+  beneficiaries     Beneficiary[]
+  splitRules        SplitRule[]
+  salaryReceipts    SalaryReceipt[]
+  splitExecutions   SplitExecution[]
+  ledgerAccounts    LedgerAccount[]
+  notifications     Notification[]
+  auditEvents       AuditLog[]         @relation("AuditActor")
+
+  @@index([role, createdAt])
+}
+
+model UserProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  firstName String?
+  lastName  String?
+  phone     String?
+  country   String   @default("NG") @db.Char(2)
+  salaryNotifications   Boolean  @default(true)
+  transferNotifications Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model KYCVerification {
+  id                String    @id @default(cuid())
+  userId            String
+  provider          String
+  providerReference String?
+  status            KycStatus @default(NOT_STARTED)
+  identityType      String?
+  consentedAt       DateTime? @db.Timestamptz(6)
+  failureCode       String?
+  startedAt         DateTime? @db.Timestamptz(6)
+  completedAt       DateTime? @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerReference])
+  @@index([userId, status])
+}
+
+model CollectionAccount {
+  id                      String                  @id @default(cuid())
+  userId                  String                  @unique
+  provider                String?
+  providerAccountId       String?
+  providerCustomerCode    String?
+  status                  CollectionAccountStatus @default(PENDING)
+  accountName             String?
+  accountNumberCiphertext String?
+  accountNumberLast4      String?
+  bankName                String?
+  currency                String                  @default("NGN") @db.Char(3)
+  isActive                Boolean                 @default(false)
+  createdAt               DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime                @updatedAt @db.Timestamptz(6)
+  user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  salaryReceipts          SalaryReceipt[]
+  ledgerAccountId         String?                 @unique
+  ledgerAccount           LedgerAccount?          @relation("CollectionLedger", fields: [ledgerAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerAccountId])
+  @@unique([provider, providerCustomerCode])
+}
+
+model Wallet {
+  id              String         @id @default(cuid())
+  userId          String
+  name            String
+  category        String
+  description     String?
+  targetMinor     BigInt?
+  currency        String         @default("NGN") @db.Char(3)
+  isArchived      Boolean        @default(false)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(6)
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerAccountId String?        @unique
+  ledgerAccount   LedgerAccount? @relation("WalletLedger", fields: [ledgerAccountId], references: [id], onDelete: Restrict)
+  splitRule       SplitRule?
+
+  @@index([userId, isArchived, createdAt])
+}
+
+model Beneficiary {
+  id                      String         @id @default(cuid())
+  userId                  String
+  name                    String
+  category                String
+  bankCode                String?
+  bankName                String?
+  accountName             String?
+  accountNumberCiphertext String?
+  accountNumberLast4      String?
+  providerRecipientCode   String?        @unique
+  narration               String?
+  currency                String         @default("NGN") @db.Char(3)
+  isArchived              Boolean        @default(false)
+  createdAt               DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime       @updatedAt @db.Timestamptz(6)
+  user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerAccountId         String?        @unique
+  ledgerAccount           LedgerAccount? @relation("BeneficiaryLedger", fields: [ledgerAccountId], references: [id], onDelete: Restrict)
+  splitRule               SplitRule?
+  transfers               Transfer[]
+
+  @@index([userId, isArchived, createdAt])
+}
+
+model SplitRule {
+  id            String            @id @default(cuid())
+  userId        String
+  name          String
+  method        SplitMethod
+  fixedMinor    BigInt?
+  percentageBps Int?
+  priority      Int               @default(1)
+  isActive      Boolean           @default(true)
+  walletId      String?           @unique
+  beneficiaryId String?           @unique
+  createdAt     DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(6)
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet        Wallet?           @relation(fields: [walletId], references: [id], onDelete: SetNull)
+  beneficiary   Beneficiary?      @relation(fields: [beneficiaryId], references: [id], onDelete: SetNull)
+  allocations   SplitAllocation[]
+
+  @@index([userId, isActive, priority, createdAt])
+}
+
+model Payment {
+  id                String         @id @default(cuid())
+  provider          String
+  kind              PaymentKind
+  providerPaymentId String?
+  idempotencyKey    String         @unique
+  amountMinor       BigInt
+  currency          String         @db.Char(3)
+  status            PaymentStatus  @default(PENDING)
+  confirmedAt       DateTime?      @db.Timestamptz(6)
+  metadata          Json?
+  createdAt         DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(6)
+  salaryReceipt     SalaryReceipt?
+  transfer          Transfer?
+
+  @@unique([provider, providerPaymentId])
+  @@index([kind, status, createdAt])
+}
+
+model SalaryReceipt {
+  id                  String            @id @default(cuid())
+  userId              String
+  collectionAccountId String
+  paymentId           String            @unique
+  providerEventId     String
+  amountMinor         BigInt
+  currency            String            @db.Char(3)
+  confirmedAt         DateTime          @db.Timestamptz(6)
+  createdAt           DateTime          @default(now()) @db.Timestamptz(6)
+  user                User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  collectionAccount   CollectionAccount @relation(fields: [collectionAccountId], references: [id], onDelete: Restrict)
+  payment             Payment           @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  splitExecution      SplitExecution?
+
+  @@unique([collectionAccountId, providerEventId])
+  @@index([userId, confirmedAt])
+}
+
+model SplitExecution {
+  id                 String               @id @default(cuid())
+  userId             String
+  salaryReceiptId    String               @unique
+  idempotencyKey     String               @unique
+  status             SplitExecutionStatus @default(PROCESSING)
+  salaryAmountMinor  BigInt
+  allocatedMinor     BigInt               @default(0)
+  remainingMinor     BigInt
+  currency           String               @db.Char(3)
+  trigger            String
+  startedAt          DateTime             @default(now()) @db.Timestamptz(6)
+  completedAt        DateTime?            @db.Timestamptz(6)
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  salaryReceipt      SalaryReceipt        @relation(fields: [salaryReceiptId], references: [id], onDelete: Restrict)
+  transfers          Transfer[]
+  ledgerTransactions LedgerTransaction[]
+  allocations        SplitAllocation[]
+
+  @@index([userId, startedAt])
+}
+
+model Transfer {
+  id                            String             @id @default(cuid())
+  beneficiaryId                 String
+  paymentId                     String             @unique
+  splitExecutionId              String?
+  status                        TransferStatus     @default(PENDING)
+  providerTransferId            String?
+  providerReference             String?            @unique
+  requiresReconciliation        Boolean            @default(false)
+  lastReconciledAt              DateTime?          @db.Timestamptz(6)
+  createdAt                     DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt                     DateTime           @updatedAt @db.Timestamptz(6)
+  beneficiary                   Beneficiary        @relation(fields: [beneficiaryId], references: [id], onDelete: Restrict)
+  payment                       Payment            @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  splitExecution                SplitExecution?    @relation(fields: [splitExecutionId], references: [id], onDelete: Restrict)
+  ledgerTransactionId           String?            @unique
+  ledgerTransaction             LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  settlementLedgerTransactionId String?            @unique
+  settlementLedgerTransaction   LedgerTransaction? @relation("TransferSettlement", fields: [settlementLedgerTransactionId], references: [id], onDelete: Restrict)
+  splitAllocationId             String?            @unique
+  splitAllocation               SplitAllocation?   @relation(fields: [splitAllocationId], references: [id], onDelete: Restrict)
+
+  @@unique([providerTransferId])
+  @@index([beneficiaryId, status, createdAt])
+  @@index([status, requiresReconciliation])
+}
+
+model LedgerAccount {
+  id          String             @id @default(cuid())
+  userId      String?
+  name        String
+  type        LedgerAccountType
+  currency    String             @db.Char(3)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(6)
+  user        User?              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  collection  CollectionAccount? @relation("CollectionLedger")
+  wallet      Wallet?            @relation("WalletLedger")
+  beneficiary Beneficiary?       @relation("BeneficiaryLedger")
+  entries     LedgerEntry[]
+
+  @@index([userId, currency, type])
+}
+
+model LedgerTransaction {
+  id               String           @id @default(cuid())
+  reference        String           @unique
+  idempotencyKey   String           @unique
+  description      String
+  currency         String           @db.Char(3)
+  createdAt        DateTime         @default(now()) @db.Timestamptz(6)
+  splitExecutionId String?
+  splitExecution   SplitExecution?  @relation(fields: [splitExecutionId], references: [id], onDelete: Restrict)
+  transfer         Transfer?
+  settledTransfer  Transfer?        @relation("TransferSettlement")
+  allocation       SplitAllocation?
+  entries          LedgerEntry[]
+
+  @@index([splitExecutionId, createdAt])
+}
+
+model SplitAllocation {
+  id                  String                @id @default(cuid())
+  splitExecutionId    String
+  ruleId              String?
+  destinationType     SplitDestinationType
+  destinationId       String
+  destinationName     String
+  method              SplitMethod
+  requestedMinor      BigInt
+  allocatedMinor      BigInt                @default(0)
+  status              SplitAllocationStatus
+  reason              String?
+  ledgerTransactionId String?               @unique
+  createdAt           DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(6)
+  execution           SplitExecution        @relation(fields: [splitExecutionId], references: [id], onDelete: Restrict)
+  rule                SplitRule?            @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  ledgerTransaction   LedgerTransaction?    @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  transfer            Transfer?
+
+  @@unique([splitExecutionId, ruleId])
+  @@index([splitExecutionId, status])
+}
+
+model LedgerEntry {
+  id                  String            @id @default(cuid())
+  ledgerTransactionId String
+  ledgerAccountId     String
+  direction           LedgerDirection
+  amountMinor         BigInt
+  currency            String            @db.Char(3)
+  createdAt           DateTime          @default(now()) @db.Timestamptz(6)
+  transaction         LedgerTransaction @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  account             LedgerAccount     @relation(fields: [ledgerAccountId], references: [id], onDelete: Restrict)
+
+  @@index([ledgerAccountId, createdAt])
+  @@index([ledgerTransactionId])
+}
+
+model WebhookEvent {
+  id              String        @id @default(cuid())
+  provider        String
+  providerEventId String
+  eventType       String
+  status          WebhookStatus @default(RECEIVED)
+  payload         Json?
+  receivedAt      DateTime      @default(now()) @db.Timestamptz(6)
+  processedAt     DateTime?     @db.Timestamptz(6)
+  errorCode       String?
+
+  @@unique([provider, providerEventId])
+  @@index([status, receivedAt])
+}
+
+model Notification {
+  id        String             @id @default(cuid())
+  userId    String
+  type      String
+  status    NotificationStatus @default(QUEUED)
+  title     String
+  body      String
+  sentAt    DateTime?          @db.Timestamptz(6)
+  createdAt DateTime           @default(now()) @db.Timestamptz(6)
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  requestId  String?
+  details    Json?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId, createdAt])
+}
