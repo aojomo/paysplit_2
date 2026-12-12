@@ -2,7 +2,7 @@
 
 PaySplit is a salary-allocation application. Users configure Wallets, Beneficiaries and split rules;
 after a provider-confirmed salary payment, the API records an allocation execution in its ledger.
-The source is at [github.com/AYD-7/PaySplit](https://github.com/AYD-7/PaySplit), and the supplied
+The source is at [github.com/aojomo/paysplit_2](https://github.com/aojomo/paysplit_2), and the supplied
 frontend address is [pay-split-xi.vercel.app](https://pay-split-xi.vercel.app/). Deployment
 availability is not certified by this guide. Start with [local setup](getting-started.md), then
 review [architecture](architecture.md), [financial design](database-design.md), and

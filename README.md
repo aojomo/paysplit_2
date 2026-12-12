@@ -75,7 +75,7 @@ process health route is `/health`.
 
 ## Assessment deliverables
 
-- Public source: [GitHub repository](https://github.com/AYD-7/PaySplit)
+- Public source: [GitHub repository](https://github.com/aojomo/paysplit_2)
 - Deployed frontend: [PaySplit web app](https://paysplit-2.vercel.app/)
 - Setup, architecture, implementation approach and tool choices: see documentation below.
 - Testing instructions and current evidence: [testing and quality](docs/testing.md)
